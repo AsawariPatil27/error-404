@@ -1,34 +1,27 @@
+// src/api/n8n.js
 import axios from "axios";
 
-/**
- * Trigger n8n webhook by sending multipart/form-data
- * Must append:
- *   - "paper"  -> File object (PDF)
- *   - "githubUrl" -> string (optional)
- *
- * Returns axios response (n8n should return JSON that contains paper_id)
- */
-export const triggerN8N = async (paperFile, githubUrl) => {
-  if (!import.meta.env.VITE_N8N_WEBHOOK_URL) {
-    throw new Error("VITE_N8N_WEBHOOK_URL is not set in .env");
-  }
+const START_WEBHOOK = import.meta.env.VITE_N8N_WEBHOOK_URL;
+const GET_WEBHOOK = import.meta.env.VITE_N8N_GET_RESULT_URL;
 
+if (!START_WEBHOOK || !GET_WEBHOOK) {
+  console.warn("VITE_N8N_WEBHOOK_URL or VITE_N8N_GET_RESULT_URL not set in .env");
+}
+
+export async function triggerN8N({ file, paperId }) {
   const formData = new FormData();
-  formData.append("paper", paperFile);               // IMPORTANT: name = "paper"
-  formData.append("githubUrl", githubUrl || "");     // optional
+  formData.append("paper", file); // name MUST be "paper"
+  formData.append("paperId", paperId);
 
-  try {
-    const response = await axios.post(import.meta.env.VITE_N8N_WEBHOOK_URL, formData, {
-      headers: {
-        "Content-Type": "multipart/form-data"
-      },
-      // timeout optional
-      timeout: 120000
-    });
+  const resp = await axios.post(START_WEBHOOK, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 120000
+  });
+  return resp.data;
+}
 
-    return response;
-  } catch (error) {
-    console.error("Error triggering n8n:", error);
-    throw error;
-  }
-};
+export async function pollN8N(paperId) {
+  const url = `${GET_WEBHOOK}?paperId=${encodeURIComponent(paperId)}`;
+  const resp = await axios.get(url, { timeout: 60000 });
+  return resp.data;
+}

@@ -1,73 +1,85 @@
+// src/pages/ProcessingPage.jsx
 import React, { useEffect, useState } from "react";
-import { Loader2, CheckCircle, Clock } from "lucide-react";
-import { supabase } from "../api/supabaseClient";
+import { Loader2, CheckCircle, Clock, Sparkles } from "lucide-react";
+import { pollN8N } from "../api/n8n";
+import { useNavigate } from "react-router-dom";
 
-export default function ProcessingPage({ paperId, setReview, setCurrentPage }) {
+export default function ProcessingPage({ paperId, setReview }) {
   const [agents, setAgents] = useState([
     { name: "Methodology Agent", status: "active", icon: "🔍" },
-    { name: "Plagiarism Detector", status: "pending", icon: "📝" },
+    { name: "Plagiarism Detector", status: "pending", icon: "📄" },
     { name: "Novelty Analyzer", status: "pending", icon: "📚" },
-    { name: "Meta Reviewer", status: "pending", icon: "🏆" }
+    { name: "Meta Reviewer", status: "pending", icon: "🏅" }
   ]);
+  const navigate = useNavigate();
 
+  // visual agent progression
   useEffect(() => {
-    const poll = setInterval(async () => {
-      const { data } = await supabase
-        .from("reviews")
-        .select("*")
-        .eq("paper_id", paperId)
-        .single();
-
-      if (data?.status === "completed") {
-        setAgents((prev) => prev.map((a) => ({ ...a, status: "completed" })));
-        setReview(data);
-        setCurrentPage("result");
-        clearInterval(poll);
-      }
-    }, 3500);
-
-    return () => clearInterval(poll);
+    const timers = [];
+    agents.forEach((_, i) => {
+      timers.push(setTimeout(() => {
+        setAgents(prev => prev.map((a, idx) => idx === i ? { ...a, status: "active" } : idx < i ? { ...a, status: "completed" } : a));
+      }, i * 2000));
+    });
+    return () => timers.forEach(clearTimeout);
   }, []);
 
+  // poll n8n
+  useEffect(() => {
+    if (!paperId) return;
+    let stopped = false;
+
+    const doPoll = async () => {
+      try {
+        const res = await pollN8N(paperId);
+        if (!res) return;
+        if (res.status === "completed") {
+          if (stopped) return;
+          setReview(res);
+          navigate("/result");
+        } else if (res.status === "failed") {
+          alert("Processing failed. Check n8n logs.");
+        }
+      } catch (err) {
+        // ignore transient errors
+        console.error("poll error", err);
+      }
+    };
+
+    doPoll();
+    const iv = setInterval(doPoll, 3000);
+    return () => { stopped = true; clearInterval(iv); };
+  }, [paperId, setReview, navigate]);
+
   return (
-    <div className="min-h-screen bg-linear-to-br from-purple-50 via-white to-blue-50 flex items-center justify-center p-10">
-
-      <div className="text-center mb-12">
-        <Loader2 className="w-16 h-16 text-purple-600 animate-spin mx-auto" />
-        <h1 className="text-3xl font-bold mt-6 text-gray-900">Analyzing Your Paper</h1>
-        <p className="text-gray-600 mt-1">Our AI agents are working… this may take 2–3 minutes.</p>
-      </div>
-
-      <div className="bg-white/80 backdrop-blur-xl p-10 rounded-3xl shadow-2xl border border-white/40 w-full max-w-3xl">
-        {agents.map((agent, i) => (
-          <div
-            key={i}
-            className={`flex items-center justify-between px-6 py-4 w-full rounded-2xl mb-4 border transition-all ${
-              agent.status === "active"
-                ? "bg-purple-50 border-purple-300 shadow-md"
-                : agent.status === "completed"
-                ? "bg-green-50 border-green-300"
-                : "bg-gray-50 border-gray-200"
-            }`}
-          >
-            <div className="text-3xl">{agent.icon}</div>
-
-            <div className="flex-1 ml-4">
-              <h2 className="font-semibold text-gray-900">{agent.name}</h2>
-              <p className="text-sm text-gray-600">
-                {agent.status === "active"
-                  ? "Analyzing…"
-                  : agent.status === "completed"
-                  ? "Completed"
-                  : "Waiting…"}
-              </p>
-            </div>
-
-            {agent.status === "active" && <Loader2 className="w-6 h-6 animate-spin text-purple-600" />}
-            {agent.status === "completed" && <CheckCircle className="w-6 h-6 text-green-600" />}
-            {agent.status === "pending" && <Clock className="w-6 h-6 text-gray-400" />}
+    <div className="min-h-screen bg-linear-to-br flex items-center justify-center px-4 py-12">
+      <div className="max-w-2xl mx-auto">
+        <div className="text-center mb-8">
+          <div className="inline-block bg-linear-to-r p-4 rounded-full mb-4 animate-float">
+            <Loader2 className="w-10 h-10 text-white animate-spin" />
           </div>
-        ))}
+          <h1 className="text-3xl font-bold text-gray-900 mb-2">AI Agents Analyzing Your Paper</h1>
+          <p className="text-gray-600">This may take a few minutes.</p>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-xl p-6 border border-gray-100">
+          <div className="space-y-4">
+            {agents.map((agent, index) => (
+              <div key={index} className={`flex items-center space-x-4 p-4 rounded-xl ${agent.status === 'active' ? 'bg-blue-50 border-2 border-blue-200' : agent.status === 'completed' ? 'bg-green-50 border-2 border-green-200' : 'bg-gray-50 border-2 border-gray-200'}`}>
+                <div className="text-3xl">{agent.icon}</div>
+                <div className="flex-1">
+                  <h3 className="font-semibold text-gray-900">{agent.name}</h3>
+                  <p className="text-sm text-gray-600">{agent.status === "active" ? "Analyzing..." : agent.status === "completed" ? "Completed" : "Waiting..."}</p>
+                </div>
+                <div>
+                  {agent.status === 'active' && <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />}
+                  {agent.status === 'completed' && <CheckCircle className="w-6 h-6 text-green-600" />}
+                  {agent.status === 'pending' && <Clock className="w-6 h-6 text-gray-400" />}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
